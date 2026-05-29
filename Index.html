@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control Financiero y Operativo - Cruz Verde</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #1e293b; }
+        .table-container { box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
+        th { font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; }
+        td { font-size: 0.8rem; }
+        .hide-scroll::-webkit-scrollbar { display: none; }
+        .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        .input-cell:focus { outline: none; background-color: #ffffff; box-shadow: inset 0 0 0 2px #bfdbfe; }
+        
+        .main-tab-active { border-bottom: 2px solid #2563eb; color: #1d4ed8; font-weight: 700; }
+        .main-tab-inactive { border-bottom: 2px solid transparent; color: #64748b; font-weight: 500; }
+        .main-tab-inactive:hover { color: #334155; border-color: #cbd5e1; }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white; padding: 0; margin: 0; }
+            .table-container { box-shadow: none; border: 1px solid #e2e8f0; break-inside: avoid; }
+            #resultados-section { margin-top: 0; }
+        }
+    </style>
+</head>
+<body class="p-2 md:p-6">
+
+    <div class="max-w-[100rem] mx-auto relative">
+        
+        <!-- HEADER -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 border-b border-slate-200 pb-4 mt-8 md:mt-0">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800">Control Financiero y Operativo</h1>
+                <p class="text-slate-500 text-sm mt-1">Seguimiento de portafolio y recaudo <span class="text-emerald-600 font-semibold">(Sincronizado vía Google Sheets)</span></p>
+            </div>
+
+            <div class="flex gap-3 mt-2 md:mt-0 items-center">
+                <button onclick="window.print()" class="no-print px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-file-pdf"></i> PDF
+                </button>
+                <button onclick="sincronizarConSheets()" class="no-print px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors flex items-center gap-2">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Guardar en Sheets
+                </button>
+                <span id="sync-status" class="hidden text-xs font-medium transition-all"></span>
+            </div>
+            
+            <nav class="flex gap-6 mt-2 md:mt-0 no-print" id="main-tabs">
+                <button onclick="switchMainTab('meses')" id="tab-meses" class="pb-2 main-tab-active transition-colors"><i class="fa-solid fa-calendar-days mr-2"></i>Seguimiento Mensual</button>
+                <button onclick="switchMainTab('maestro')" id="tab-maestro" class="pb-2 main-tab-inactive transition-colors"><i class="fa-solid fa-users-gear mr-2"></i>Maestro de Clientes</button>
+                <button onclick="switchMainTab('graficos')" id="tab-graficos" class="pb-2 main-tab-inactive transition-colors"><i class="fa-solid fa-chart-area mr-2"></i>Tendencia Anual</button>
+            </nav>
+        </header>
+
+        <!-- VISTA: MAESTRO DE CLIENTES -->
+        <div id="view-maestro" class="hidden no-print">
+            <div class="bg-white rounded-xl border border-slate-200 p-6 table-container max-w-4xl">
+                <div class="flex justify-between items-center mb-6">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800">Directorio Maestro de Clientes</h2>
+                        <p class="text-sm text-slate-500">Administración de clientes para la vista mensual.</p>
+                    </div>
+                    <button onclick="agregarClienteMaestro()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors">
+                        <i class="fa-solid fa-plus mr-1"></i> Nuevo Cliente
+                    </button>
+                </div>
+                
+                <div class="bg-slate-50 rounded-lg border border-slate-200 p-4">
+                    <div id="lista-clientes-maestro" class="space-y-3">
+                        <!-- Clientes inyectados aquí -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA: SEGUIMIENTO MENSUAL -->
+        <div id="view-meses" class="space-y-6">
+            
+            <div class="flex flex-col xl:flex-row justify-between items-start xl:items-end gap-4 no-print">
+                <div class="w-full xl:w-auto overflow-x-auto hide-scroll">
+                    <div class="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm" id="meses-selector">
+                        <!-- Pestañas de meses inyectadas aquí -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- RESULTADOS Y GRÁFICOS (ARRIBA) -->
+            <section id="resultados-section" class="space-y-6">
+                <div class="table-container bg-white rounded-xl border border-slate-200 overflow-hidden relative min-h-[200px]">
+                    <div class="bg-slate-800 p-3 border-b border-slate-700 flex justify-between items-center">
+                        <h2 class="text-white font-semibold text-sm uppercase tracking-wider"><i class="fa-solid fa-chart-line mr-2"></i>Análisis de Portafolio - <span id="titulo-resultados-mes" class="text-blue-300"></span></h2>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse table-fixed min-w-[1100px]">
+                            <thead class="bg-slate-50 text-slate-600 text-[10px] sm:text-xs">
+                                <tr>
+                                    <th class="p-1.5 sm:p-2 w-[12%]">Cliente</th>
+                                    <th class="p-1.5 sm:p-2 w-[11%] text-right border-l border-slate-200">📅 Históricos ($)</th>
+                                    <th class="p-1.5 sm:p-2 w-[11%] border-l border-slate-200 bg-slate-100">📊 Volumetría (Tx)</th>
+                                    <th class="p-1.5 sm:p-2 w-[12%] border-l border-slate-200">📈 Proy. Mes ($)</th>
+                                    <th class="p-1.5 sm:p-2 w-[14%] border-l border-slate-200 bg-amber-50/50 text-amber-900">🎯 Recaudo Esp.</th>
+                                    <th class="p-1.5 sm:p-2 w-[14%] border-l border-slate-200 bg-orange-50/50 text-orange-900">⚖️ Recaudo Conf.</th>
+                                    <th class="p-1.5 sm:p-2 w-[14%] border-l border-slate-200 bg-emerald-50/50 text-emerald-900">📥 Avance Real</th>
+                                    <th class="p-1.5 sm:p-2 w-[12%] border-l border-slate-200 bg-blue-50/50 text-blue-900">📝 Notas</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-resultados-body" class="divide-y divide-slate-100"></tbody>
+                            <tfoot id="tabla-resultados-foot" class="bg-slate-100 font-bold border-t-2 border-slate-300"></tfoot>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TABLA DE INGRESO DE DATOS (ABAJO) -->
+            <section class="table-container bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col mt-8 no-print">
+                <div class="bg-slate-50 p-3 border-b border-slate-200 flex justify-between items-center">
+                    <h2 class="text-slate-600 font-semibold text-sm uppercase tracking-wider"><i class="fa-solid fa-keyboard mr-2"></i>Área de Digitación</h2>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse table-fixed min-w-[1050px]">
+                        <thead class="bg-slate-100 border-b border-slate-200 text-[10px] sm:text-xs">
+                            <tr>
+                                <th class="p-1.5 sm:p-2 w-[14%] text-slate-600">Cliente</th>
+                                <th class="p-1.5 sm:p-2 w-[9%] text-slate-500">📅 Año Ant. ($)</th>
+                                <th class="p-1.5 sm:p-2 w-[9%] text-slate-700">📅 Mes Ant. ($)</th>
+                                <th class="p-1.5 sm:p-2 w-[8%] text-slate-600 border-l border-slate-200">📊 Tx Ant.</th>
+                                <th class="p-1.5 sm:p-2 w-[8%] text-slate-800">📊 Tx Mes</th>
+                                <th class="p-1.5 sm:p-2 w-[10%] bg-slate-200/50 text-slate-800 font-bold border-l border-slate-200">Ingreso Cont.</th>
+                                <th class="p-1.5 sm:p-2 w-[11%] text-blue-700">📈 Proyección</th>
+                                <th class="p-1.5 sm:p-2 w-[11%] text-amber-700 bg-amber-50/30">🎯 Rec. Esp.</th>
+                                <th class="p-1.5 sm:p-2 w-[10%] text-orange-700 bg-orange-50/30 border-x border-slate-200">⚖️ Rec. Conf.</th>
+                                <th class="p-1.5 sm:p-2 w-[10%] text-emerald-700 bg-emerald-50/30">📥 Rec. Actual</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-ingreso-body"
+class="divide-y divide-slate-100"
+oninput="calcularConsolidado(); autoSync();">
+
+                            <!-- Filas inyectadas aquí -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <!-- VISTA: TENDENCIA ANUAL (GRÁFICOS) -->
+        <div id="view-graficos" class="hidden no-print">
+            <div class="bg-white rounded-xl border border-slate-200 p-6 table-container">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800"><i class="fa-solid fa-chart-column text-blue-600 mr-2"></i>Tendencia Histórica Anual</h2>
+                        <p class="text-sm text-slate-500">Comparativa mes a mes: Ingreso Contable vs Recaudo Actual y Eficiencia.</p>
+                    </div>
+                    <select id="grafico-cliente-selector" onchange="renderizarGraficoAnual()" class="p-2 bg-slate-50 border border-slate-200 rounded text-slate-700 font-medium text-sm w-full sm:w-80 focus:ring-2 focus:ring-blue-200 outline-none">
+                        <option value="ALL">Total Institucional (Consolidado)</option>
+                        <!-- Clientes inyectados con JS -->
+                    </select>
+                </div>
+                <div class="relative w-full h-[350px]">
+                    <canvas id="chartTendenciaAnual"></canvas>
+                </div>
+                
+                <!-- Nueva Matriz de Evolución Anual -->
+                <div class="mt-8 overflow-x-auto">
+                    <table class="w-full text-left border-collapse table-fixed min-w-[1000px]">
+                        <thead class="bg-slate-100 text-slate-600 text-[10px] sm:text-xs">
+                            <tr id="tabla-anual-head">
+                                <!-- Cabeceras inyectadas con JS -->
+                            </tr>
+                        </thead>
+                        <tbody id="tabla-anual-body" class="divide-y divide-slate-100 text-[10px] sm:text-[11px]">
+                            <!-- Datos inyectados con JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCRIPT PRINCIPAL -->
+    <script>
+        // ==========================================
+        // CONFIGURACIÓN — pega aquí la URL del Web App de Apps Script
+        // ==========================================
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzIANjRNc3jtUDtK8ulAbbStl2VEdAnH9k-f01zDEbxPdFNhdkr7rWKR6YChodOkLG9Ag/exec';
+
+        // ==========================================
+        // ESTADO GLOBAL Y CONFIGURACIÓN UI
+        // ==========================================
+        let currentMainTab = 'meses';
+        let mesActualIndex = new Date().getMonth();
+        const nombresMeses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        
+        let estadoMaestro = [
+            { id: 'c1', nombre: 'EPS Sanitas', categoria: 'Dispensación' },
+            { id: 'c2', nombre: 'Compensar', categoria: 'Dispensación' },
+            { id: 'c3', nombre: 'Sura', categoria: 'Dispensación' },
+            { id: 'c4', nombre: 'Hospital San José', categoria: 'FIH' }
+        ];
+        
+        let estadoMes = JSON.parse(localStorage.getItem('cv_data_local')) || {};
+
+        let chartTendenciaAnual = null;
+
+        const moneyFmt = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+        const numFmt = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }); // Formato para Transacciones (Q)
+        const pctFmt = new Intl.NumberFormat('es-CO', { style: 'percent', minimumFractionDigits: 1 });
+        const colores = { anio: 'rgba(148, 163, 184, 0.8)', mes: 'rgba(51, 65, 85, 0.9)', proyeccion: 'rgba(59, 130, 246, 0.9)', recaudo: 'rgba(234, 179, 8, 0.85)', recaudoConfirmado: 'rgba(249, 115, 22, 0.85)', recaudoActual: 'rgba(16, 185, 129, 0.95)' };
+
+        window.onload = async () => {
+            if (SCRIPT_URL) {
+                try {
+                    actualizarEstadoSync('cargando');
+                    const res = await fetch(SCRIPT_URL);
+                    const data = await res.json();
+                    if (data.ok && (data.estadoMaestro.length > 0 || Object.keys(data.estadoMes).length > 0)) {
+                        estadoMaestro = data.estadoMaestro;
+                        estadoMes = data.estadoMes;
+                    }
+                    actualizarEstadoSync('listo');
+                } catch(e) {
+                    actualizarEstadoSync('error');
+                }
+            }
+            renderMesesTabs();
+            renderMaestro();
+            generarTablaIngreso();
+        };
+
+        // ==========================================
+        // SINCRONIZACIÓN CON GOOGLE SHEETS
+        // ==========================================
+        let syncTimer = null;
+let sincronizando = false;
+
+function autoSync() {
+    if (!SCRIPT_URL) return;
+
+    clearTimeout(syncTimer);
+
+    syncTimer = setTimeout(async () => {
+        if (sincronizando) return;
+
+        sincronizando = true;
+
+        try {
+            await sincronizarConSheets(false);
+        } catch(e) {
+            console.error(e);
+        }
+
+        sincronizando = false;
+
+    }, 800);
+}
+
+        function actualizarEstadoSync(estado) {
+            const el = document.getElementById('sync-status');
+            if (!el) return;
+            const estados = {
+                cargando: { text: '⏳ Cargando datos...', cls: 'text-blue-500' },
+                guardando: { text: '⏳ Guardando...', cls: 'text-amber-500' },
+                listo:    { text: '✅ Sincronizado', cls: 'text-emerald-600' },
+                error:    { text: '❌ Error al sincronizar', cls: 'text-rose-600' }
+            };
+            const s = estados[estado] || {};
+            el.textContent = s.text || '';
+            el.className = `text-xs font-medium ${s.cls || ''} transition-all`;
+            el.classList.remove('hidden');
+            if (estado === 'listo') setTimeout(() => el.classList.add('hidden'), 3000);
+        }
+
+        window.sincronizarConSheets = async function(mostrarEstado = true) {
+
+    if (!SCRIPT_URL) {
+        alert('Configura la variable SCRIPT_URL');
+        return;
+    }
+
+    try {
+
+        if (mostrarEstado) {
+            actualizarEstadoSync('guardando');
+        }
+
+        guardarEstadoLocal();
+
+        const res = await fetch(SCRIPT_URL, {
+    method: 'POST',
+    body: JSON.stringify({
+        estadoMes,
+        estadoMaestro,
+        timestamp: new Date().getTime()
+    })
+});
+
+        const data = await res.json();
+
+        if (mostrarEstado) {
+            actualizarEstadoSync(data.ok ? 'listo' : 'error');
+        }
+
+    } catch(e) {
+
+        console.error(e);
+
+        if (mostrarEstado) {
+            actualizarEstadoSync('error');
+        }
+    }
+}
+
+        // ==========================================
+        // FUNCIONES DE UI Y PESTAÑAS
+        // ==========================================
+        window.switchMainTab = function(tab) {
+            currentMainTab = tab;
+            document.getElementById('view-meses').classList.toggle('hidden', tab !== 'meses');
+            document.getElementById('view-maestro').classList.toggle('hidden', tab !== 'maestro');
+            document.getElementById('view-graficos').classList.toggle('hidden', tab !== 'graficos');
+            
+            document.getElementById('tab-meses').className = tab === 'meses' ? 'pb-2 main-tab-active transition-colors' : 'pb-2 main-tab-inactive transition-colors';
+            document.getElementById('tab-maestro').className = tab === 'maestro' ? 'pb-2 main-tab-active transition-colors' : 'pb-2 main-tab-inactive transition-colors';
+            document.getElementById('tab-graficos').className = tab === 'graficos' ? 'pb-2 main-tab-active transition-colors' : 'pb-2 main-tab-inactive transition-colors';
+            
+            if(tab === 'meses') generarTablaIngreso();
+            if(tab === 'graficos') actualizarSelectorGraficos();
+        }
+
+        window.renderMesesTabs = function() {
+            const container = document.getElementById('meses-selector');
+            container.innerHTML = nombresMeses.map((mes, index) => {
+                const isActive = index === mesActualIndex;
+                const cls = isActive ? "bg-blue-600 text-white shadow-sm font-bold" : "bg-transparent text-slate-600 hover:bg-slate-100 font-medium";
+                return `<button onclick="cambiarMes(${index})" class="px-4 py-2 rounded-lg text-sm transition-colors ${cls}">${mes}</button>`;
+            }).join('');
+            document.getElementById('titulo-resultados-mes').innerText = nombresMeses[mesActualIndex];
+        }
+
+        window.cambiarMes = function(nuevoIndex) {
+            guardarEstadoLocal();
+            mesActualIndex = nuevoIndex;
+            renderMesesTabs();
+            generarTablaIngreso();
+        }
+
+        window.limpiarDatosMesActual = function() {
+            if(confirm('¿Borrar datos locales de este mes?')) {
+                estadoMaestro.forEach(c => {
+                    const k = `${c.id}_${mesActualIndex}`;
+                    delete estadoMes[k];
+                });
+                generarTablaIngreso();
+            }
+        }
+
+        // ==========================================
+        // GESTIÓN DEL MAESTRO
+        // ==========================================
+        window.renderMaestro = function() {
+            const container = document.getElementById('lista-clientes-maestro');
+            container.innerHTML = estadoMaestro.map((c, index) => `
+                <div class="flex flex-col sm:flex-row items-start sm:items-center gap-3 bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+                    <span class="text-slate-400 font-bold w-6 text-center hidden sm:block">${index + 1}.</span>
+                    <select onchange="actualizarCategoriaCliente('${c.id}', this.value)" class="p-2 bg-slate-50 border border-slate-200 rounded text-slate-600 font-medium text-sm">
+                        <option value="Dispensación" ${c.categoria === 'Dispensación' ? 'selected' : ''}>Dispensación</option>
+                        <option value="FIH" ${c.categoria === 'FIH' ? 'selected' : ''}>FIH</option>
+                        <option value="DM" ${c.categoria === 'DM' ? 'selected' : ''}>DM</option>
+                    </select>
+                    <input type="text" value="${c.nombre}" onchange="actualizarNombreCliente('${c.id}', this.value)" class="flex-1 p-2 bg-slate-50 border border-slate-200 rounded font-medium text-slate-700">
+                    <button onclick="eliminarClienteMaestro('${c.id}')" class="p-2 text-slate-400 hover:text-red-600"><i class="fa-solid fa-trash"></i></button>
+                </div>
+            `).join('');
+        }
+        window.agregarClienteMaestro = function() { estadoMaestro.push({ id: 'c_' + Date.now(), nombre: 'Nuevo', categoria: 'Dispensación' }); renderMaestro(); }
+        window.actualizarNombreCliente = function(id, nombre) { estadoMaestro.find(x => x.id === id).nombre = nombre; }
+        window.actualizarCategoriaCliente = function(id, cat) { estadoMaestro.find(x => x.id === id).categoria = cat; }
+        window.eliminarClienteMaestro = function(id) { estadoMaestro = estadoMaestro.filter(c => c.id !== id); renderMaestro(); }
+
+        // ==========================================
+        // GENERACIÓN DE TABLA Y LÓGICA DE TABLERO
+        // ==========================================
+        window.generarTablaIngreso = function() {
+            const tbody = document.getElementById('tabla-ingreso-body');
+            let html = '';
+            ['Dispensación', 'FIH', 'DM'].forEach(cat => {
+                const clientesCat = estadoMaestro.filter(c => c.categoria === cat);
+                if(clientesCat.length > 0) {
+                    html += `<tr class="bg-slate-200/70 border-y border-slate-300"><td colspan="10" class="p-1.5 sm:p-2 pl-4 text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase tracking-widest"><i class="fa-solid fa-layer-group mr-2 text-slate-500"></i>${cat}</td></tr>`;
+                    html += clientesCat.map(c => {
+                        const d = estadoMes[`${c.id}_${mesActualIndex}`] || {};
+                        const inp = (key, val, extra="") => `<input type="number" id="${key}_${c.id}" value="${val}" class="w-full p-1 bg-transparent text-right text-xs rounded input-cell ${extra}" placeholder="0">`;
+                        return `
+                        <tr class="hover:bg-blue-50/30 transition-colors" data-id="${c.id}">
+                            <td class="p-1.5 sm:p-2 border-r border-slate-100 font-medium text-slate-700 text-[10px] sm:text-xs pl-2 sm:pl-4">${c.nombre}</td>
+                            <td class="p-1 sm:p-1.5 border-r border-slate-100 bg-slate-50/50">${inp('anio', d.anio||'', 'text-slate-600')}</td>
+                            <td class="p-1 sm:p-1.5 border-r border-slate-100 bg-slate-100/50">${inp('mes', d.mes||'', 'font-bold text-slate-800')}</td>
+                            <td class="p-1 sm:p-1.5 border-l border-r border-slate-200 bg-slate-50/50">${inp('txAnt', d.txAnt||'', 'text-slate-600')}</td>
+                            <td class="p-1 sm:p-1.5 border-r border-slate-200 bg-slate-100/50">${inp('txMes', d.txMes||'', 'font-bold text-slate-800')}</td>
+                            <td class="p-1 sm:p-1.5 border-r border-slate-200 bg-slate-100">${inp('cont', d.cont||'', 'font-bold text-slate-700')}</td>
+                            <td class="p-1 sm:p-1.5 border-r border-blue-100 bg-blue-50/30">${inp('proy', d.proy||'', 'font-semibold text-blue-800')}</td>
+                            <td class="p-1 sm:p-1.5 bg-amber-50/30 border-r border-slate-200">${inp('rec', d.rec||'', 'font-bold text-amber-800')}</td>
+                            <td class="p-1 sm:p-1.5 bg-orange-50/30 border-r border-slate-200">${inp('recConf', d.recConf||'', 'font-bold text-orange-800')}</td>
+                            <td class="p-1 sm:p-1.5 bg-emerald-50/30">${inp('recActual', d.recActual||'', 'font-bold text-emerald-800')}</td>
+                        </tr>`;
+                    }).join('');
+                }
+            });
+            tbody.innerHTML = html;
+            calcularConsolidado();
+        }
+
+        function guardarEstadoLocal() {
+            estadoMaestro.forEach(c => {
+                const id = c.id;
+                const v = (key) => { const e = document.getElementById(`${key}_${id}`); return e ? e.value : ''; };
+                const notaActual = (estadoMes[`${id}_${mesActualIndex}`] || {}).nota || '';
+                
+                estadoMes[`${id}_${mesActualIndex}`] = {
+                    anio: v('anio'), mes: v('mes'), cont: v('cont'),
+                    txAnt: v('txAnt'), txMes: v('txMes'),
+                    proy: v('proy'), rec: v('rec'), recConf: v('recConf'), recActual: v('recActual'),
+                    nota: notaActual
+                };
+            });
+            localStorage.setItem('cv_data_local', JSON.stringify(estadoMes));
+            autoSync();
+        }
+
+        window.guardarNotaTablero = function(id, nota) {
+            if(!estadoMes[`${id}_${mesActualIndex}`]) estadoMes[`${id}_${mesActualIndex}`] = {};
+            estadoMes[`${id}_${mesActualIndex}`].nota = nota;
+            localStorage.setItem('cv_data_local', JSON.stringify(estadoMes));
+            autoSync();
+        }
+
+        // Helpers visuales
+        function generarCeldaCompleja(vp, vm, va, colCls) {
+            const v = (ref, lbl) => {
+                if(!ref) return `<div class="flex justify-between text-[9px] text-slate-400 mt-0.5 border-t border-slate-100"><span>vs ${lbl}:</span><span>N/A</span></div>`;
+                const d = vp - ref; const p = Math.abs(d/ref); const isP = d>=0;
+                const tc = isP?'text-emerald-600':'text-rose-600';
+                return `<div class="flex justify-between items-center text-[9px] mt-0.5 border-t border-slate-100"><span class="text-slate-500">vs ${lbl}:</span><span class="${tc} font-semibold">${moneyFmt.format(d)} <span class="text-[8px] bg-white rounded px-1">${isP?'↑':'↓'} ${pctFmt.format(p)}</span></span></div>`;
+            };
+            return `<td class="p-1.5 align-top border-l border-slate-200"><div class="text-right text-xs font-bold ${colCls} mb-1">${moneyFmt.format(vp)}</div>${v(vm,'Mes')}${v(va,'Año')}</td>`;
+        }
+
+        function generarCeldaRecaudoEsp(vr, vm, vp) {
+            const v = (ref) => vr&&ref ? `<div class="flex justify-between text-[9px] mt-0.5 border-t border-amber-200/50"><span class="text-slate-600">vs Mes:</span><span class="${vr>=ref?'text-emerald-600':'text-rose-600'} font-semibold">${moneyFmt.format(vr-ref)}</span></div>` : '';
+            const t = vp ? `<div class="flex justify-between text-[9px] mt-0.5"><span class="text-amber-800/80">s/ Proy:</span><span class="font-bold text-[9px]">${pctFmt.format(vr/vp)}</span></div>` : '';
+            return `<td class="p-1.5 align-top border-l border-slate-200 bg-amber-50/40"><div class="text-right text-xs font-black text-amber-800 mb-1">${moneyFmt.format(vr)}</div>${v(vm)}<div class="mt-1.5 pt-1 border-t border-amber-200/80"><div class="text-[8px] font-bold text-amber-900 uppercase">Tasa Efec.</div>${t}</div></td>`;
+        }
+        
+        function generarCeldaRecaudoConf(vc, ve) {
+            const d = vc-ve; const isP = d>=0; const col = isP?'text-emerald-600':'text-rose-600';
+            const v = ve ? `<div class="flex justify-between text-[9px] mt-0.5 border-t border-orange-200/50"><span class="text-slate-600">Ajuste:</span><span class="${col} font-semibold">${moneyFmt.format(d)}</span></div>` : '';
+            const t = ve ? `<div class="flex justify-between text-[9px] mt-0.5"><span class="text-orange-800/80">s/ Esp:</span><span class="font-bold text-[9px]">${pctFmt.format(vc/ve)}</span></div>` : '';
+            return `<td class="p-1.5 align-top border-l border-slate-200 bg-orange-50/30"><div class="text-right text-xs font-black text-orange-800 mb-1">${moneyFmt.format(vc)}</div>${v}<div class="mt-1.5 pt-1 border-t border-orange-200/80"><div class="text-[8px] font-bold text-orange-900 uppercase">Conf.</div>${t}</div></td>`;
+        }
+
+        function generarCeldaAvance(va, vm) {
+            const p = vm-va; const av = vm>0?va/vm:(va>0?1:0);
+            return `<td class="p-1.5 align-top border-l border-slate-200 bg-emerald-50/30"><div class="text-right text-xs font-black text-emerald-800 mb-1">${moneyFmt.format(va)}</div><div class="flex justify-between text-[9px] mt-0.5 border-t border-emerald-200/50"><span class="text-slate-600">Pdte:</span><span class="${p>0?'text-rose-600':'text-slate-500'} font-semibold">${moneyFmt.format(Math.max(0,p))}</span></div><div class="mt-1.5 pt-1 border-t border-emerald-200/80"><div class="text-[8px] font-bold text-emerald-900 uppercase">Avance</div><div class="flex justify-between text-[9px] mt-0.5"><span class="text-emerald-800/80">s/ Meta:</span><span class="font-bold text-[9px]">${pctFmt.format(av)}</span></div></div></td>`;
+        }
+
+        function generarCeldaTx(txMes, txAnt, proyMes) {
+            const des = txMes - txAnt;
+            const pct = txAnt > 0 ? Math.abs(des / txAnt) : 0;
+            const isPos = des >= 0;
+            const col = isPos ? 'text-emerald-600' : 'text-rose-600';
+            
+            const renderVar = () => {
+                if (!txAnt || txAnt === 0) {
+                    return `
+                        <div class="flex flex-col text-[9px] mt-0.5 pt-0.5 border-t border-slate-200/50 gap-0.5">
+                            <div class="flex justify-between text-slate-500"><span>Mes Ant:</span><span class="text-slate-400">N/A</span></div>
+                            <div class="flex justify-between text-slate-500"><span>Var:</span><span class="text-slate-400">N/A</span></div>
+                        </div>`;
+                }
+                return `
+                    <div class="flex flex-col text-[9px] mt-0.5 pt-0.5 border-t border-slate-200/50 gap-0.5">
+                        <div class="flex justify-between text-slate-500">
+                            <span>Mes Ant:</span>
+                            <span class="font-semibold text-slate-600">${numFmt.format(txAnt)}</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-500">Var:</span>
+                            <div class="flex items-center gap-1">
+                                <span class="${col} font-semibold">${isPos?'+':''}${numFmt.format(des)}</span>
+                                <span class="${isPos?'bg-emerald-50':'bg-rose-50'} ${col} px-1 rounded font-bold text-[8px]">${isPos?'↑':'↓'} ${pctFmt.format(pct)}</span>
+                            </div>
+                        </div>
+                    </div>`;
+            };
+
+            const renderIngPorTx = () => {
+                if (!txMes || txMes === 0) return `<div class="mt-1.5 pt-1 border-t border-slate-200/80 text-[8px] font-bold text-slate-400 uppercase">Ing/Tx: N/A</div>`;
+                const ingPorTx = proyMes / txMes;
+                return `
+                    <div class="mt-1.5 pt-1 border-t border-slate-200/80">
+                        <div class="flex justify-between items-center">
+                            <span class="text-[8px] font-bold text-slate-500 uppercase tracking-wider">Ing/Tx</span>
+                            <span class="text-[9px] font-bold text-blue-700 bg-blue-50 px-1 rounded border border-blue-100">${moneyFmt.format(ingPorTx)}</span>
+                        </div>
+                    </div>`;
+            };
+
+            return `
+                <td class="p-1.5 align-top border-l border-slate-200 bg-slate-50/50 hover:bg-slate-100/60 transition-colors">
+                    <div class="text-right text-xs font-bold text-slate-800 mb-1">${numFmt.format(txMes)}</div>
+                    ${renderVar()}
+                    ${renderIngPorTx()}
+                </td>`;
+        }
+
+        window.calcularConsolidado = function() {
+            guardarEstadoLocal();
+            
+            let htmlRes = ''; let labels = []; let aAn=[], aMs=[], aProy=[], aRec=[], aRecConf=[], aRecAct=[];
+            let tAn=0, tMs=0, tCont=0, tProy=0, tRec=0, tRecConf=0, tRecAct=0, tTxAn=0, tTxMs=0;
+
+            ['Dispensación', 'FIH', 'DM'].forEach(cat => {
+                const clientesCat = estadoMaestro.filter(c => c.categoria === cat);
+                if(clientesCat.length === 0) return;
+                let catHtml = ''; let cAn=0, cMs=0, cCont=0, cProy=0, cRec=0, cRecConf=0, cRecAct=0, cTxAn=0, cTxMs=0; let catValidos = 0;
+
+                clientesCat.forEach(c => {
+                    const el = (k) => parseFloat(document.getElementById(`${k}_${c.id}`) ? document.getElementById(`${k}_${c.id}`).value : 0) || 0;
+                    const an = el('anio'); const ms = el('mes'); const cont = el('cont');
+                    const txAn = el('txAnt'); const txMs = el('txMes');
+                    const proy = el('proy'); const rec = el('rec'); const recConf = el('recConf'); const recAct = el('recActual');
+                    const nota = (estadoMes[`${c.id}_${mesActualIndex}`] || {}).nota || '';
+
+                    if(an===0&&ms===0&&proy===0&&rec===0&&recConf===0&&cont===0&&recAct===0&&txAn===0&&txMs===0&&nota==='') return; 
+                    
+                    catValidos++; cAn+=an; cMs+=ms; cCont+=cont; cProy+=proy; cRec+=rec; cRecConf+=recConf; cRecAct+=recAct; cTxAn+=txAn; cTxMs+=txMs;
+                    tAn+=an; tMs+=ms; tCont+=cont; tProy+=proy; tRec+=rec; tRecConf+=recConf; tRecAct+=recAct; tTxAn+=txAn; tTxMs+=txMs;
+                    labels.push(c.nombre); aAn.push(an); aMs.push(ms); aProy.push(proy); aRec.push(rec); aRecConf.push(recConf); aRecAct.push(recAct);
+
+                    catHtml += `
+                        <tr class="hover:bg-slate-50">
+                            <td class="p-1.5 align-top border-b border-slate-100 pl-2">
+                                <div class="font-bold text-slate-800 text-[10px] mb-0.5">${c.nombre}</div>
+                                <div class="text-[9px] text-slate-500 bg-slate-100 inline-block px-1 rounded">Cont: ${moneyFmt.format(cont)}</div>
+                            </td>
+                            <td class="p-1.5 align-top border-l border-b border-slate-200 text-[9px]">
+                                <div class="flex justify-between mb-1"><span>Año:</span><span class="font-semibold">${moneyFmt.format(an)}</span></div>
+                                <div class="flex justify-between pt-1 border-t border-slate-100"><span>Mes:</span><span class="font-bold">${moneyFmt.format(ms)}</span></div>
+                            </td>
+                            ${generarCeldaTx(txMs, txAn, proy)}
+                            ${generarCeldaCompleja(proy, ms, an, 'text-blue-700')}
+                            ${generarCeldaRecaudoEsp(rec, ms, proy)}
+                            ${generarCeldaRecaudoConf(recConf, rec)}
+                            ${generarCeldaAvance(recAct, recConf>0?recConf:rec)}
+                            <td class="p-1.5 align-top border-l border-slate-200 bg-blue-50/40">
+                                <textarea onchange="guardarNotaTablero('${c.id}', this.value)" class="w-full h-full min-h-[60px] p-1.5 text-[10px] text-slate-700 bg-transparent border border-blue-200/50 rounded outline-none resize-none leading-tight">${nota}</textarea>
+                            </td>
+                        </tr>`;
+                });
+                if(catValidos > 0) {
+                    htmlRes += `<tr class="bg-slate-200/80 border-y border-slate-300"><td colspan="8" class="p-1.5 pl-2 text-[10px] font-bold text-slate-800 uppercase tracking-widest">${cat}</td></tr>${catHtml}`;
+                    htmlRes += `
+                        <tr class="bg-slate-100 border-b-2 border-slate-300">
+                            <td class="p-1.5"><div class="text-[10px] font-black text-slate-600 uppercase">Subtotal ${cat}</div><div class="text-[9px] text-slate-500">Cont: ${moneyFmt.format(cCont)}</div></td>
+                            <td class="p-1.5 border-l border-slate-200 text-[9px]"><div class="flex justify-between mb-1"><span>Año:</span><span class="font-bold">${moneyFmt.format(cAn)}</span></div><div class="flex justify-between pt-1 border-t border-slate-200"><span>Mes:</span><span class="font-bold">${moneyFmt.format(cMs)}</span></div></td>
+                            ${generarCeldaTx(cTxMs, cTxAn, cProy)}
+                            ${generarCeldaCompleja(cProy, cMs, cAn, 'text-blue-800')}
+                            ${generarCeldaRecaudoEsp(cRec, cMs, cProy)}
+                            ${generarCeldaRecaudoConf(cRecConf, cRec)}
+                            ${generarCeldaAvance(cRecAct, cRecConf>0?cRecConf:cRec)}
+                            <td class="bg-slate-50/50 border-l border-slate-200"></td>
+                        </tr>`;
+                }
+            });
+
+            document.getElementById('tabla-resultados-body').innerHTML = htmlRes;
+            
+            document.getElementById('tabla-resultados-foot').innerHTML = `
+                <tr class="bg-blue-50">
+                    <td class="p-1.5 border-t-2 border-blue-300"><div class="text-[10px] font-black text-blue-800 uppercase">Total Inst.</div><div class="text-[9px] text-blue-700">Cont: ${moneyFmt.format(tCont)}</div></td>
+                    <td class="p-1.5 border-l border-blue-200 border-t-2 border-blue-300 text-[9px]"><div class="flex justify-between mb-1"><span>Año:</span><span class="font-bold">${moneyFmt.format(tAn)}</span></div><div class="flex justify-between pt-1 border-t border-blue-200"><span>Mes:</span><span class="font-black">${moneyFmt.format(tMs)}</span></div></td>
+                    ${generarCeldaTx(tTxMs, tTxAn, tProy)}
+                    ${generarCeldaCompleja(tProy, tMs, tAn, 'text-blue-900')}
+                    ${generarCeldaRecaudoEsp(tRec, tMs, tProy)}
+                    ${generarCeldaRecaudoConf(tRecConf, tRec)}
+                    ${generarCeldaAvance(tRecAct, tRecConf>0?tRecConf:tRec)}
+                    <td class="p-1.5 border-l border-blue-200 border-t-2 border-blue-300 bg-blue-100/30"></td>
+                </tr>`;
+        }
+
+        window.actualizarSelectorGraficos = function() {
+            const selector = document.getElementById('grafico-cliente-selector');
+            let options = '<option value="ALL">Total Institucional (Consolidado)</option>';
+            estadoMaestro.forEach(c => {
+                options += `<option value="${c.id}">${c.categoria} - ${c.nombre}</option>`;
+            });
+            selector.innerHTML = options;
+            renderizarGraficoAnual();
+        }
+
+        window.renderizarGraficoAnual = function() {
+            const clienteSelec = document.getElementById('grafico-cliente-selector').value;
+            const dataContable = [];
+            const dataRecaudo = [];
+            const dataTx = [];
+            const dataPct = [];
+            const dataIngTx = [];
+
+            let totalCont = 0, totalRec = 0, totalTx = 0;
+
+            // Recorrer los 12 meses para construir la tendencia
+            for (let m = 0; m < 12; m++) {
+                let sumaCont = 0;
+                let sumaRec = 0;
+                let sumaTx = 0;
+
+                estadoMaestro.forEach(c => {
+                    if (clienteSelec === 'ALL' || clienteSelec === c.id) {
+                        const datosDelMes = estadoMes[`${c.id}_${m}`] || {};
+                        sumaCont += parseFloat(datosDelMes.cont) || 0;
+                        sumaRec += parseFloat(datosDelMes.recActual) || 0;
+                        sumaTx += parseFloat(datosDelMes.txMes) || 0;
+                    }
+                });
+
+                dataContable.push(sumaCont);
+                dataRecaudo.push(sumaRec);
+                dataTx.push(sumaTx);
+                
+                const pctRec = sumaCont > 0 ? sumaRec / sumaCont : 0;
+                dataPct.push(pctRec);
+                
+                const ingPorTx = sumaTx > 0 ? sumaCont / sumaTx : 0;
+                dataIngTx.push(ingPorTx);
+
+                totalCont += sumaCont;
+                totalRec += sumaRec;
+                totalTx += sumaTx;
+            }
+
+            // --- RENDERIZADO DE TABLA EVOLUTIVA ---
+            let headHtml = '<th class="p-2 w-[14%] font-bold text-slate-700">Indicador</th>';
+            nombresMeses.forEach(m => headHtml += `<th class="p-2 text-right">${m.substring(0,3)}</th>`);
+            headHtml += '<th class="p-2 text-right font-black bg-slate-200 border-l-2 border-slate-300">Total / Prom.</th>';
+            document.getElementById('tabla-anual-head').innerHTML = headHtml;
+
+            const totalPct = totalCont > 0 ? totalRec / totalCont : 0;
+            const totalIngTx = totalTx > 0 ? totalCont / totalTx : 0;
+
+            const row = (title, dataArr, formatFn, totalVal, isBold=false, bgClass="") => {
+                let r = `<tr class="${bgClass} hover:bg-slate-50 transition-colors"><td class="p-2 font-medium ${isBold?'text-slate-800 font-bold':'text-slate-600'}">${title}</td>`;
+                dataArr.forEach(val => r += `<td class="p-2 text-right ${isBold?'font-bold text-slate-700':'text-slate-500'}">${val === 0 ? '-' : formatFn(val)}</td>`);
+                r += `<td class="p-2 text-right font-black bg-slate-50 border-l-2 border-slate-200 text-blue-900">${totalVal === 0 ? '-' : formatFn(totalVal)}</td></tr>`;
+                return r;
+            };
+
+            document.getElementById('tabla-anual-body').innerHTML = 
+                row('Ingreso Contable', dataContable, v=>moneyFmt.format(v), totalCont, true) +
+                row('Recaudo Actual', dataRecaudo, v=>moneyFmt.format(v), totalRec, true) +
+                row('% Recaudo / Ing.', dataPct, v=>pctFmt.format(v), totalPct, false, 'bg-amber-50/20') +
+                row('Volumetría (Tx)', dataTx, v=>numFmt.format(v), totalTx, true, 'border-t-2 border-slate-200') +
+                row('Ingreso por Tx', dataIngTx, v=>moneyFmt.format(v), totalIngTx, false, 'bg-blue-50/30');
+
+            // --- RENDERIZADO DEL GRÁFICO ---
+            if (chartTendenciaAnual) chartTendenciaAnual.destroy();
+
+            chartTendenciaAnual = new Chart(document.getElementById('chartTendenciaAnual'), {
+                type: 'bar',
+                data: {
+                    labels: nombresMeses,
+                    datasets: [
+                        {
+                            label: '% Recaudo',
+                            data: dataPct.map(v => v * 100), // Multiplicar por 100 para mejor escala en eje secundario
+                            type: 'line',
+                            borderColor: 'rgba(234, 179, 8, 1)', // Amber
+                            backgroundColor: 'rgba(234, 179, 8, 1)',
+                            borderWidth: 2,
+                            borderDash: [5, 5],
+                            yAxisID: 'y1',
+                            tension: 0.3
+                        },
+                        {
+                            label: 'Ingreso Contable',
+                            data: dataContable,
+                            backgroundColor: 'rgba(51, 65, 85, 0.9)', // Slate-800
+                            yAxisID: 'y',
+                            borderRadius: 4
+                        },
+                        {
+                            label: 'Recaudo Actual',
+                            data: dataRecaudo,
+                            backgroundColor: colores.recaudoActual, // Emerald
+                            yAxisID: 'y',
+                            borderRadius: 4
+                        }
+                    ]
+                },
+                options: { 
+                    animation: false,
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { 
+                        legend: { display: true, position: 'top', labels: { usePointStyle: true, boxWidth: 8 } }, 
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    if(context.dataset.label === '% Recaudo') {
+                                        return '% Recaudo: ' + context.raw.toFixed(1) + '%';
+                                    }
+                                    return context.dataset.label + ': ' + moneyFmt.format(context.raw);
+                                }
+                            }
+                        } 
+                    }, 
+                    scales: { 
+                        y: { 
+                            type: 'linear', display: true, position: 'left',
+                            beginAtZero: true, 
+                            ticks: { callback: (val) => '$' + (val/1000000).toFixed(0) + 'M' } 
+                        },
+                        y1: {
+                            type: 'linear', display: true, position: 'right',
+                            beginAtZero: true,
+                            grid: { drawOnChartArea: false },
+                            ticks: { callback: (val) => val + '%' }
+                        },
+                        x: { grid: { display: false } }
+                    } 
+                }
+            });
+        }
+    </script>
+</body>
+</html>
